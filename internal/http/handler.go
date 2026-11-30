@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/jest-cloud/rocket/internal/jsjson"
 	"github.com/jest-cloud/rocket/internal/types"
 )
 
@@ -23,6 +24,15 @@ type Request struct {
 	OperationName string                 `json:"operationName"`
 }
 
+func writeErrors(w http.ResponseWriter, status int, message string) {
+	b, _ := jsjson.MarshalJS(map[string]interface{}{
+		"errors": []interface{}{map[string]interface{}{"message": message}},
+	})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(b, '\n'))
+}
+
 // Handler creates an HTTP handler for GraphQL requests
 // Works with both net/http and Gin (via gin.WrapH)
 func Handler(schema Schema) http.HandlerFunc {
@@ -30,15 +40,7 @@ func Handler(schema Schema) http.HandlerFunc {
 		// Recover from panics to prevent empty responses
 		defer func() {
 			if err := recover(); err != nil {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]interface{}{
-					"errors": []map[string]interface{}{
-						{
-							"message": fmt.Sprintf("Internal server error: %v", err),
-						},
-					},
-				})
+				writeErrors(w, http.StatusInternalServerError, fmt.Sprintf("Internal server error: %v", err))
 			}
 		}()
 
@@ -53,15 +55,7 @@ func Handler(schema Schema) http.HandlerFunc {
 		// Handle POST requests
 		if r.Method == http.MethodPost {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadRequest)
-				json.NewEncoder(w).Encode(map[string]interface{}{
-					"errors": []map[string]interface{}{
-						{
-							"message": fmt.Sprintf("Failed to parse request: %v", err),
-						},
-					},
-				})
+				writeErrors(w, http.StatusBadRequest, fmt.Sprintf("Failed to parse request: %v", err))
 				return
 			}
 		}
@@ -70,31 +64,30 @@ func Handler(schema Schema) http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			req.Query = r.URL.Query().Get("query")
 			req.OperationName = r.URL.Query().Get("operationName")
-			// Variables would be in query param as JSON string
+			if raw := r.URL.Query().Get("variables"); raw != "" {
+				if err := json.Unmarshal([]byte(raw), &req.Variables); err != nil {
+					writeErrors(w, http.StatusBadRequest, fmt.Sprintf("Failed to parse variables: %v", err))
+					return
+				}
+			}
 		}
 
-	// Build context using ContextBuilder if provided, otherwise use request context
-	ctx := r.Context()
-	if contextBuilder := schema.GetContextBuilder(); contextBuilder != nil {
-		ctx = contextBuilder(r)
-	}
-	
-	// Execute the query/mutation
-	result := schema.Execute(ctx, req.Query, req.Variables, req.OperationName)
+		// Build context using ContextBuilder if provided, otherwise use request context
+		ctx := r.Context()
+		if contextBuilder := schema.GetContextBuilder(); contextBuilder != nil {
+			ctx = contextBuilder(r)
+		}
+
+		// Execute the query/mutation
+		result := schema.Execute(ctx, req.Query, req.Variables, req.OperationName)
 
 		// Send response
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(result); err != nil {
-			// If encoding fails, try to send an error response
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]interface{}{
-				"errors": []map[string]interface{}{
-					{
-						"message": fmt.Sprintf("Failed to encode response: %v", err),
-					},
-				},
-			})
+		b, err := result.MarshalJSON()
+		if err != nil {
+			writeErrors(w, http.StatusInternalServerError, fmt.Sprintf("Failed to encode response: %v", err))
 			return
 		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(append(b, '\n'))
 	}
 }

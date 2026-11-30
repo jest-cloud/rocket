@@ -25,11 +25,28 @@ type ResolveParams struct {
 
 // ResolveInfo contains metadata about the field being resolved
 type ResolveInfo struct {
-	FieldName      string
-	Path           []string
-	ParentType     string
-	ReturnType     string
-	SelectionSet   interface{} // Will be wundergraph AST selection set
+	FieldName string
+	// Path is the response path of the field: response keys (aliases) and
+	// list indexes, as graphql-js's info.path gives them.
+	Path       []interface{}
+	ParentType string
+	// ReturnType is the field's type as SDL prints it, e.g. "[Item!]!".
+	ReturnType string
+	// SelectionSet is unused by the executor (kept for API compatibility).
+	SelectionSet interface{}
+	// VariableValues are the operation's coerced variables.
+	VariableValues map[string]interface{}
+}
+
+// Request is one GraphQL request.
+type Request struct {
+	Query         string
+	OperationName string
+	Variables     map[string]interface{}
+	// Prevalidated says the host already validated the document against
+	// the same schema and coerced Variables (graphql-js getVariableValues),
+	// so Rocket executes without validating or coercing again.
+	Prevalidated bool
 }
 
 // ModuleResolvers is the interface that all module resolvers must implement
@@ -41,4 +58,3 @@ type ModuleResolvers interface {
 	TypeResolvers() map[string]map[string]FieldResolveFn
 	EntityResolvers() map[string]EntityResolveFn // Federation entity resolvers
 }
-

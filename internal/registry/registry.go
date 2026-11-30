@@ -15,10 +15,11 @@ type ResolverRegistry struct {
 
 // NewResolverRegistry creates a new registry by merging module resolvers
 // This is like:
-//   export const resolvers = {
-//     Query: { ...userQueries, ...orgQueries },
-//     Mutation: { ...userMutations, ...orgMutations }
-//   }
+//
+//	export const resolvers = {
+//	  Query: { ...userQueries, ...orgQueries },
+//	  Mutation: { ...userMutations, ...orgMutations }
+//	}
 func NewResolverRegistry(modules ...types.ModuleResolvers) *ResolverRegistry {
 	registry := &ResolverRegistry{
 		Query:        make(map[string]types.FieldResolveFn),
@@ -44,9 +45,15 @@ func NewResolverRegistry(modules ...types.ModuleResolvers) *ResolverRegistry {
 			registry.Subscription[key] = resolver
 		}
 
-		// Spread type resolvers
+		// Spread type resolvers field by field, so two modules can both
+		// contribute fields to one type.
 		for typeName, typeResolvers := range module.TypeResolvers() {
-			registry.Types[typeName] = typeResolvers
+			if registry.Types[typeName] == nil {
+				registry.Types[typeName] = make(map[string]types.FieldResolveFn, len(typeResolvers))
+			}
+			for field, fn := range typeResolvers {
+				registry.Types[typeName][field] = fn
+			}
 		}
 	}
 
@@ -80,4 +87,3 @@ func (r *ResolverRegistry) GetTypeResolver(typeName, fieldName string) (types.Fi
 	}
 	return nil, false
 }
-

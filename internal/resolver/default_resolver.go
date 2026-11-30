@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jest-cloud/rocket/internal/jsjson"
 	"github.com/jest-cloud/rocket/internal/types"
 )
 
@@ -30,6 +31,10 @@ func DefaultFieldResolver(p types.ResolveParams) (interface{}, error) {
 		}
 		return nil, nil
 	}
+	if obj, ok := p.Source.(jsjson.KeyedObject); ok {
+		value, _ := obj.Get(fieldName)
+		return value, nil
+	}
 
 	// Use reflection to get the field value
 	sourceValue := reflect.ValueOf(p.Source)
@@ -43,7 +48,7 @@ func DefaultFieldResolver(p types.ResolveParams) (interface{}, error) {
 		}
 		// Get the underlying value
 		underlying := sourceValue.Elem()
-		
+
 		// Check if underlying is a map
 		if mapValue, ok := underlying.Interface().(map[string]interface{}); ok {
 			if value, exists := mapValue[fieldName]; exists {
@@ -56,7 +61,7 @@ func DefaultFieldResolver(p types.ResolveParams) (interface{}, error) {
 			}
 			return nil, nil
 		}
-		
+
 		// Continue unwrapping if it's still an interface
 		sourceValue = underlying
 		if sourceValue.Kind() != reflect.Interface {
@@ -80,7 +85,7 @@ func DefaultFieldResolver(p types.ResolveParams) (interface{}, error) {
 	field := findField(sourceValue, fieldName)
 	if field.IsValid() {
 		value := field.Interface()
-		
+
 		// Handle special types
 		switch v := value.(type) {
 		case time.Time:
@@ -91,10 +96,10 @@ func DefaultFieldResolver(p types.ResolveParams) (interface{}, error) {
 			}
 			return v.Format(time.RFC3339), nil
 		}
-		
+
 		return value, nil
 	}
-	
+
 	// Recommendation: If no field found, check for struct method
 	methodValue := findMethod(sourceValue, fieldName)
 	if methodValue.IsValid() {
@@ -128,12 +133,12 @@ func findField(structValue reflect.Value, fieldName string) reflect.Value {
 	// Try matching by json tag
 	for i := 0; i < structType.NumField(); i++ {
 		fieldType := structType.Field(i)
-		
+
 		// Skip unexported fields
 		if !fieldType.IsExported() {
 			continue
 		}
-		
+
 		jsonTag := fieldType.Tag.Get("json")
 		if jsonTag != "" {
 			tagName := strings.Split(jsonTag, ",")[0]
@@ -141,7 +146,7 @@ func findField(structValue reflect.Value, fieldName string) reflect.Value {
 				return structValue.Field(i)
 			}
 		}
-		
+
 		// Try bson tag as well
 		bsonTag := fieldType.Tag.Get("bson")
 		if bsonTag != "" {
@@ -161,7 +166,7 @@ func toPascalCase(s string) string {
 	if s == "" {
 		return s
 	}
-	
+
 	// Handle common acronyms
 	switch s {
 	case "id":
@@ -171,7 +176,7 @@ func toPascalCase(s string) string {
 	case "api":
 		return "API"
 	}
-	
+
 	// Check if it ends with common acronyms
 	if strings.HasSuffix(s, "Id") {
 		return s[:len(s)-2] + "ID"
@@ -182,7 +187,7 @@ func toPascalCase(s string) string {
 	if strings.HasSuffix(s, "Api") {
 		return s[:len(s)-3] + "API"
 	}
-	
+
 	// Standard camelCase to PascalCase
 	return strings.ToUpper(s[:1]) + s[1:]
 }
@@ -201,7 +206,6 @@ func findMethod(structValue reflect.Value, fieldName string) reflect.Value {
 			return method
 		}
 	}
-	
+
 	return reflect.Value{}
 }
-

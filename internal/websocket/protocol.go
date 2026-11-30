@@ -2,6 +2,9 @@ package websocket
 
 import (
 	"encoding/json"
+
+	"github.com/jest-cloud/rocket/internal/jsjson"
+	"github.com/jest-cloud/rocket/internal/types"
 )
 
 // graphql-ws protocol message types (modern)
@@ -47,8 +50,8 @@ type SubscribePayload struct {
 
 // NextPayload is the payload for a next message (subscription data)
 type NextPayload struct {
-	Data   interface{}            `json:"data,omitempty"`
-	Errors []GraphQLError          `json:"errors,omitempty"`
+	Data   interface{}    `json:"data,omitempty"`
+	Errors []GraphQLError `json:"errors,omitempty"`
 }
 
 // ErrorPayload is the payload for an error message
@@ -89,10 +92,33 @@ func NextMessage(id string, data interface{}, errors []GraphQLError) (Message, e
 	}, nil
 }
 
-// ErrorMessage creates an error message
+// NextResultMessage creates a next message carrying one execution result
+// ({errors, data}).
+func NextResultMessage(id string, result *types.Result) (Message, error) {
+	payloadBytes, err := result.MarshalJSON()
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{ID: id, Type: MessageTypeNext, Payload: payloadBytes}, nil
+}
+
+// GraphQLErrorsMessage creates an error message whose payload is the
+// operation's GraphQL errors (graphql-ws: an array of GraphQLError).
+func GraphQLErrorsMessage(id string, errs []types.Error) (Message, error) {
+	if len(errs) == 0 {
+		errs = []types.Error{{Message: "Unknown error"}}
+	}
+	payloadBytes, err := jsjson.MarshalJS(errs)
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{ID: id, Type: MessageTypeError, Payload: payloadBytes}, nil
+}
+
+// ErrorMessage creates an error message for a protocol failure; the payload
+// is one GraphQL error, in graphql-ws's array form.
 func ErrorMessage(id string, errorMsg string) (Message, error) {
-	payload := ErrorPayload{Message: errorMsg}
-	payloadBytes, err := json.Marshal(payload)
+	payloadBytes, err := json.Marshal([]ErrorPayload{{Message: errorMsg}})
 	if err != nil {
 		return Message{}, err
 	}
@@ -115,4 +141,3 @@ func CompleteMessage(id string) Message {
 func PongMessage() Message {
 	return Message{Type: MessageTypePong}
 }
-

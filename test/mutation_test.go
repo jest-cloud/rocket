@@ -149,7 +149,7 @@ type User {
 		t.Logf("✓ Mutation result: %s", string(dataBytes))
 
 		// Verify result structure
-		data, ok := result.Data.(map[string]interface{})
+		data, ok := dataOf(t, result), true
 		if !ok {
 			t.Fatalf("Expected result.Data to be a map, got %T", result.Data)
 		}

@@ -70,6 +70,10 @@ func (r *Resolvers) TypeResolvers() map[string]map[string]rocket.FieldResolveFn 
 	return map[string]map[string]rocket.FieldResolveFn{}
 }
 
+func (r *Resolvers) EntityResolvers() map[string]rocket.EntityResolveFn {
+	return nil
+}
+
 // Mock JWT verification
 func verifyJWT(token string) (string, error) {
 	// In real app, verify JWT signature and expiry
@@ -141,7 +145,7 @@ func runWithMiddleware() {
 	}
 
 	// Chain middleware
-	handler := rocket.Handler(schema)
+	var handler http.Handler = rocket.Handler(schema)
 	handler = AuthMiddleware(handler) // Add auth middleware
 
 	http.Handle("/graphql", handler)
@@ -150,7 +154,7 @@ func runWithMiddleware() {
 	fmt.Println("🚀 GraphQL endpoint: http://localhost:8080/graphql")
 	fmt.Println("🎮 Playground:       http://localhost:8080/")
 	fmt.Println("\nTry these queries:")
-	fmt.Println(`
+	fmt.Print(`
 Without auth:
   { hello }
 
@@ -208,7 +212,7 @@ func runWithContextBuilder() {
 	fmt.Println("🚀 GraphQL endpoint: http://localhost:8080/graphql")
 	fmt.Println("🎮 Playground:       http://localhost:8080/")
 	fmt.Println("\nTry these queries:")
-	fmt.Println(`
+	fmt.Print(`
 Without auth:
   { hello }
 
