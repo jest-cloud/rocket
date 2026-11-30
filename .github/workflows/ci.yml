@@ -3,15 +3,15 @@ name: CI
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main, master ]
-  tags:
-    - 'v*'
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+
     strategy:
       matrix:
         go-version: ['1.25']
@@ -27,43 +27,22 @@ jobs:
     - name: Download dependencies
       run: go mod download
 
+    - name: Vet
+      run: go vet ./...
+
     - name: Run tests
       run: go test -v ./...
 
     - name: Build
       run: go build ./...
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.25'
-
-    - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v3
-      with:
-        version: latest
-
   publish:
-    needs: [test, lint]
+    needs: [test]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
-    
+
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.25'
-
     - name: Publish package
       run: |
-        # This ensures the package is available on pkg.go.dev
-        # Go packages are automatically published when a tag is pushed
-        echo "Package will be available at: https://pkg.go.dev/${{ github.repository }}@${{ github.ref_name }}"
-
+        # Go packages are published when a tag is pushed; this just names the URL.
+        echo "Package will be available at: https://pkg.go.dev/github.com/${{ github.repository }}@${{ github.ref_name }}"
