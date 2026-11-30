@@ -9,6 +9,9 @@ import (
 	"sync"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/jest-cloud/rocket/internal/jsjson"
+	"github.com/jest-cloud/rocket/internal/types"
 )
 
 // SubprotocolGraphQLTransportWS is the WebSocket sub-protocol for the modern
@@ -22,10 +25,12 @@ var upgrader = websocket.Upgrader{
 	Subprotocols: []string{SubprotocolGraphQLTransportWS},
 }
 
-// SchemaExecutor defines the interface for executing GraphQL subscriptions
+// SchemaExecutor defines the interface for executing GraphQL operations over
+// the socket. Subscribe streams a subscription's results (a query or
+// mutation yields one), or returns the errors that stopped it first.
 // This avoids import cycles with the main rocket package
 type SchemaExecutor interface {
-	ExecuteSubscription(ctx context.Context, query string, variables map[string]interface{}, operationName string) (<-chan interface{}, error)
+	Subscribe(ctx context.Context, req types.Request) (<-chan *types.Result, *types.Result)
 }
 
 // ContextBuilderProvider is an optional interface that SchemaExecutor can implement
@@ -78,7 +83,22 @@ type connectionHandler struct {
 	baseCtx       context.Context
 	subscriptions map[string]context.CancelFunc
 	mu            sync.Mutex
-	initialized   bool
+	// gorilla/websocket allows one concurrent writer. Every subscription
+	// streams from its own goroutine, so all writes go through writeJSON.
+	writeMu     sync.Mutex
+	initialized bool
+}
+
+// writeJSON serializes writes to the connection. Concurrent writes panic in
+// gorilla/websocket and take down the whole process.
+func (h *connectionHandler) writeJSON(v interface{}) error {
+	b, err := jsjson.MarshalJS(v)
+	if err != nil {
+		return err
+	}
+	h.writeMu.Lock()
+	defer h.writeMu.Unlock()
+	return h.conn.WriteMessage(websocket.TextMessage, b)
 }
 
 // handle processes WebSocket messages for this connection
@@ -99,7 +119,7 @@ func (h *connectionHandler) handle() {
 			log.Printf("Error handling message: %v", err)
 			// Send error to client
 			errMsg, _ := ErrorMessage(msg.ID, err.Error())
-			h.conn.WriteJSON(errMsg)
+			h.writeJSON(errMsg)
 		}
 	}
 }
@@ -131,10 +151,10 @@ func (h *connectionHandler) handleConnectionInit(msg Message) error {
 	}
 
 	h.initialized = true
-	
+
 	// Send connection_ack
 	ackMsg := ConnectionAckMessage()
-	return h.conn.WriteJSON(ackMsg)
+	return h.writeJSON(ackMsg)
 }
 
 // handleSubscribe handles subscribe message
@@ -151,18 +171,24 @@ func (h *connectionHandler) handleSubscribe(msg Message) error {
 
 	// Create cancellable context for this subscription, inheriting auth from the upgrade request
 	ctx, cancel := context.WithCancel(h.baseCtx)
-	
+
 	h.mu.Lock()
 	h.subscriptions[msg.ID] = cancel
 	h.mu.Unlock()
 
-	// Execute the subscription
-	resultChan, err := h.schema.ExecuteSubscription(ctx, payload.Query, payload.Variables, payload.OperationName)
-	if err != nil {
+	// Execute the operation
+	resultChan, immediate := h.schema.Subscribe(ctx, types.Request{Query: payload.Query, Variables: payload.Variables, OperationName: payload.OperationName})
+	if immediate != nil {
 		h.mu.Lock()
 		delete(h.subscriptions, msg.ID)
 		h.mu.Unlock()
-		return fmt.Errorf("subscription error: %w", err)
+		cancel()
+		// graphql-ws: the operation's errors, as an array of GraphQL errors.
+		errMsg, err := GraphQLErrorsMessage(msg.ID, immediate.Errors)
+		if err != nil {
+			return err
+		}
+		return h.writeJSON(errMsg)
 	}
 
 	// Start listening for results in a goroutine
@@ -172,12 +198,12 @@ func (h *connectionHandler) handleSubscribe(msg Message) error {
 }
 
 // streamResults sends subscription results to the client
-func (h *connectionHandler) streamResults(id string, resultChan <-chan interface{}) {
+func (h *connectionHandler) streamResults(id string, resultChan <-chan *types.Result) {
 	defer func() {
 		// Send complete message when done
 		completeMsg := CompleteMessage(id)
-		h.conn.WriteJSON(completeMsg)
-		
+		h.writeJSON(completeMsg)
+
 		// Clean up subscription
 		h.mu.Lock()
 		delete(h.subscriptions, id)
@@ -186,13 +212,13 @@ func (h *connectionHandler) streamResults(id string, resultChan <-chan interface
 
 	for result := range resultChan {
 		// Send next message with data
-		nextMsg, err := NextMessage(id, result, nil)
+		nextMsg, err := NextResultMessage(id, result)
 		if err != nil {
 			log.Printf("Error creating next message: %v", err)
 			continue
 		}
 
-		if err := h.conn.WriteJSON(nextMsg); err != nil {
+		if err := h.writeJSON(nextMsg); err != nil {
 			log.Printf("Error sending next message: %v", err)
 			return
 		}
@@ -218,7 +244,7 @@ func (h *connectionHandler) handleComplete(msg Message) error {
 // handlePing handles ping message
 func (h *connectionHandler) handlePing(msg Message) error {
 	pongMsg := PongMessage()
-	return h.conn.WriteJSON(pongMsg)
+	return h.writeJSON(pongMsg)
 }
 
 // cleanup closes the connection and cancels all subscriptions
@@ -233,6 +259,7 @@ func (h *connectionHandler) cleanup() {
 	h.subscriptions = make(map[string]context.CancelFunc)
 
 	// Close WebSocket connection
+	h.writeMu.Lock()
 	h.conn.Close()
+	h.writeMu.Unlock()
 }
-

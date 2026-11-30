@@ -87,7 +87,7 @@ type User {
 		t.Fatal("Query returned no data")
 	}
 
-	dataMap, ok := result.Data.(map[string]interface{})
+	dataMap, ok := dataOf(t, result), true
 	if !ok {
 		t.Fatal("Expected data to be a map")
 	}
@@ -101,11 +101,11 @@ type User {
 		t.Errorf("Expected viewer.id to be 'user-1', got %v", viewer["id"])
 	}
 
-	// Verify __typename is auto-injected from struct name
-	if typename, ok := viewer["__typename"].(string); !ok || typename != "User" {
-		t.Errorf("Expected viewer.__typename to be 'User', got %v", viewer["__typename"])
+	// __typename is returned only when selected (graphql-js; gap R11).
+	if typename, ok := viewer["__typename"]; ok {
+		t.Errorf("viewer.__typename = %v without being selected", typename)
 	}
 
-	t.Logf("✓ viewer { id } query works correctly with __typename auto-injection")
+	t.Logf("✓ viewer { id } query works correctly")
 }
 

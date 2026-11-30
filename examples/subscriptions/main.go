@@ -176,6 +176,10 @@ func (r *Resolvers) SubscriptionResolvers() map[string]rocket.SubscriptionResolv
 	}
 }
 
+func (r *Resolvers) EntityResolvers() map[string]rocket.EntityResolveFn {
+	return nil
+}
+
 func (r *Resolvers) TypeResolvers() map[string]map[string]rocket.FieldResolveFn {
 	return map[string]map[string]rocket.FieldResolveFn{
 		"Message": {

@@ -7,6 +7,7 @@ import (
 	httphandler "net/http"
 
 	"github.com/jest-cloud/rocket/internal/compiler"
+	"github.com/jest-cloud/rocket/internal/jsjson"
 	"github.com/jest-cloud/rocket/internal/registry"
 	"github.com/jest-cloud/rocket/internal/types"
 )
@@ -37,12 +38,70 @@ type EntityResolveFn = types.EntityResolveFn
 // Re-exported from internal/types for public API
 type ModuleResolvers = types.ModuleResolvers
 
+// Request is one GraphQL request (query, operation name, variables).
+type Request = types.Request
+
+// Location is a source location of a field node in an error.
+type Location = types.Location
+
+// OrderedMap is a JSON object in insertion order; executed data is made of
+// them.
+type OrderedMap = jsjson.OrderedMap
+
+// NewOrderedMap returns an empty OrderedMap with room for n keys.
+var NewOrderedMap = jsjson.NewOrderedMap
+
+// KeyedObject is an ordered object from the host's value model; the default
+// resolver reads its fields and the writer keeps its key order.
+type KeyedObject = jsjson.KeyedObject
+
+// MarshalJS encodes a value as JSON.stringify would: no HTML escaping, raw
+// U+2028/U+2029, JS number text, ordered objects.
+var MarshalJS = jsjson.MarshalJS
+
+// QuoteJS is JSON.stringify for a string.
+var QuoteJS = jsjson.QuoteJS
+
+// FormatJSNumber is Number.prototype.toString.
+var FormatJSNumber = jsjson.FormatJSNumber
+
 // Config holds configuration for building a GraphQL schema
 type Config struct {
 	SchemaPath       string                                       // Path to the compiled schema.graphql file
+	SchemaSDL        string                                       // The schema itself; used when SchemaPath is empty
 	EnablePlayground bool                                         // Enable GraphQL playground (default: false)
 	ContextBuilder   func(r *httphandler.Request) context.Context // Optional: Build custom context per-request (Apollo-style pattern)
 	Federation       FederationConfig                             // Federation configuration
+
+	// Scalars overrides how a scalar serializes output values, by scalar
+	// name, built-ins included (SerializeInt and the rest are graphql-js's
+	// rules over Go values; a host can wrap them). A custom scalar without
+	// an entry serializes as itself (graphql-js's default).
+	Scalars map[string]ScalarSerializeFn
+
+	// ResolveType names the object type of a value in an abstract (union or
+	// interface) position. Returning "" falls back to the value's
+	// `__typename` key, then to the Go struct's type name.
+	ResolveType func(value interface{}, abstractType string) string
+
+	// DefaultFieldResolver resolves fields without a registered resolver.
+	// nil uses Rocket's: map key, KeyedObject key, then struct field (json
+	// or bson tag, or the PascalCase name) or method.
+	DefaultFieldResolver FieldResolveFn
+
+	// DefaultResolverSourceOnly says DefaultFieldResolver reads only Source,
+	// Context, Info.FieldName and Info.ParentType (as Rocket's own does), and
+	// Args only of fields that define arguments. Default-resolved fields then
+	// skip building Info.Path, Info.ReturnType, Info.VariableValues and an
+	// empty Args map, which otherwise cost an allocation or more per field.
+	DefaultResolverSourceOnly bool
+
+	// IsNull reports host values that mean null besides Go nils (a JS
+	// `undefined` in a JS-value port).
+	IsNull func(value interface{}) bool
+
+	// PanicStack appends the stack to the error of a resolver that panics.
+	PanicStack bool
 }
 
 // FederationConfig holds federation-specific configuration
@@ -71,4 +130,3 @@ type SchemaCompiler = compiler.SchemaCompiler
 // NewSchemaCompiler creates a new schema compiler
 // Re-exported from internal/compiler for public API
 var NewSchemaCompiler = compiler.NewSchemaCompiler
-

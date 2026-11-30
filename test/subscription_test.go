@@ -3,6 +3,7 @@ package rocket_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -105,15 +106,12 @@ type Message {
 
 	subscriptionResolvers := map[string]rocket.SubscriptionResolveFn{
 		"countdown": func(p rocket.ResolveParams) (<-chan interface{}, error) {
-			from, ok := p.Args["from"].(int)
+			// Int arguments arrive as int64.
+			n, ok := p.Args["from"].(int64)
 			if !ok {
-				// Handle JSON numbers which come as float64
-				if f, ok := p.Args["from"].(float64); ok {
-					from = int(f)
-				} else {
-					from = 5 // default
-				}
+				return nil, fmt.Errorf("from is %T, want int64", p.Args["from"])
 			}
+			from := int(n)
 
 			ch := make(chan interface{})
 			go func() {
@@ -226,7 +224,7 @@ type Message {
 			t.Logf("Received: %s", string(resultBytes))
 
 			// Verify structure
-			if resultMap, ok := result.(map[string]interface{}); ok {
+			if resultMap, ok := plainOf(result); ok {
 				if messageAdded, ok := resultMap["messageAdded"]; ok {
 					if msgMap, ok := messageAdded.(map[string]interface{}); ok {
 						if _, hasID := msgMap["id"]; !hasID {
@@ -258,6 +256,7 @@ type Message {
 	t.Run("context cancellation", func(t *testing.T) {
 		query := `subscription { countdown(from: 10) }`
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 
 		resultChan, err := schema.ExecuteSubscription(ctx, query, map[string]interface{}{"from": 10}, "")
 		if err != nil {

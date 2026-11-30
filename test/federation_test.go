@@ -134,7 +134,7 @@ func TestFederationServiceQuery(t *testing.T) {
 	}
 
 	// Check that SDL is returned
-	dataMap := result.Data.(map[string]interface{})
+	dataMap := dataOf(t, result)
 	service, ok := dataMap["_service"].(map[string]interface{})
 	if !ok {
 		t.Fatal("_service field not found in response")
@@ -264,7 +264,7 @@ type User {
 		t.Fatalf("Query returned errors: %v", result.Errors)
 	}
 
-	dataMap, ok := result.Data.(map[string]interface{})
+	dataMap, ok := dataOf(t, result), true
 	if !ok {
 		t.Fatalf("Expected data to be map, got %T", result.Data)
 	}
@@ -328,7 +328,7 @@ type User {
 		t.Fatalf("Query returned errors: %v", result.Errors)
 	}
 
-	dataMap, ok := result.Data.(map[string]interface{})
+	dataMap, ok := dataOf(t, result), true
 	if !ok {
 		t.Fatalf("Expected data to be map, got %T", result.Data)
 	}
